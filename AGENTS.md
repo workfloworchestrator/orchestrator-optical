@@ -123,11 +123,12 @@ This rule is fully applied: all 19 concrete block chains redeclare every inherit
   rendering handed to `apply_config` / `verify_config` / `release_config`. Never add a second code path that writes
   or compares the same object (no `navigator.update(...)`, no hand-built expected dicts).
 - The diff is computed with the SDK primitives only: fragments and the model read from the device are flattened with
-  `model_dump_instances()`, classified by `client.diff_instances()`, sent with `client.reconcile()`.
+  `model_dump_instances()`, classified by `client.diff_instances()`, sent with `client.apply()` (yang2sdk >= 2026.12.23;
+  it was `reconcile()`). It locks the datastore it writes: `candidate` on the G42, `running` on the G30.
   `model_validate_instances()` is not used: it validates a whole node and the fragments are partial (e.g. the G30
   `och-os` has mandatory leaves), so `fragment()` validates leaf by leaf (`model_construct` + assignment).
-- **Never let the SDK infer a removal.** `diff_instances` collapses a removed path to its highest wholly-removed
-  ancestor (up to the datastore root when nothing is intended under it). `reconcile.py` restricts the running map
+- **Never let the SDK infer a removal.** `diff_instances` collapses the removed paths into the list entry or presence
+  container they empty (never a plain container). `reconcile.py` restricts the running map
   to the rendered paths (so `removed` is always empty) and builds releases itself from the adapter's
   `release_rule(path)`: `Reset(value)` (factory value of a leaf), `DeleteEntry(path)` (a list entry the module
   created: G30 `CRS`, G42 `xcon` / `super-channel`) or `None` (leave alone).
@@ -143,8 +144,8 @@ This rule is fully applied: all 19 concrete block chains redeclare every inherit
   `golden_config()` returns the services' `{path: v}`, `config_overrides()` the node's `{path: v}`.
 - This is the one exception to the rule above: the `-` leaves are dropped from the **whole** running map (never a
   restricted one) before `diff_instances(running, edited)`, so the SDK collapses them into leaf / list-entry /
-  container removals on purpose, and the collapse is kept as the SDK computes it. Golden and overridden leaves stay
-  in the edited map, so no removal reaches them; leaves the adapter does not read or sifts out (G30
+  presence-container removals on purpose, and the collapse is kept as the SDK computes it. Golden and overridden
+  leaves stay in the edited map, so no removal reaches them; leaves the adapter does not read or sifts out (G30
   `running_config`: `_RUNNING_FIELDS`, device-owned leaves) are invisible to it and go with their container. The
   review page shows the removals and the edit before anything is sent.
 - Every apply is recorded in the `optical_applied_config` table, one row per **(node, path, owner block)** plus the
@@ -157,8 +158,8 @@ This rule is fully applied: all 19 concrete block chains redeclare every inherit
   is a `ConfigConflictError` before any edit.
 - Owners: the Optical Port block for port-level config (`hal/port.py`, signatures unchanged), the Optical Digital
   Service block for transponder config (`owner_instance_id=` keyword of the `hal/transport_channel.py` dispatchers).
-- Fragment key leaves are dropped (the SDK edit builder would emit them twice); `stage=` orders the edits for
-  objects the device only creates after another one is configured (G30 `och-os`/`eth*` after `port-mode`, G42
+- Fragment key leaves are dropped (they address the entry, they are not compared or recorded); `stage=` orders the
+  edits for objects the device only creates after another one is configured (G30 `och-os`/`eth*` after `port-mode`, G42
   `tom` → `trib-ptp` → `ethernet`, optical carriers after their super-channel).
 - Renderers are pure given the SDK data root (`client.data`, or an unconnected `Data(None)` in tests), except the
   cross-connects, whose keys only the device knows (G30 free ODU, G42 RPC-created `xcon`).
@@ -456,7 +457,8 @@ uv build                        # package build
 
 - **Not yet verified on a lab device** (only against the fake NETCONF manager): that G30/G42 report every rendered
   leaf back unchanged (empty re-diff after apply), that a staged edit per object is accepted, and that the reset
-  values of the release rules are accepted. Run reconcile on a lab G30 and G42 before relying on it.
+  values of the release rules are accepted, and that the G30 grants the lock on `running` that `apply()` takes for
+  every edit (denied while another session holds it: the step fails before anything is sent). Run reconcile on a lab G30 and G42 before relying on it.
 - Subscriptions provisioned before the table existed have no rows: run their reconcile workflow once to record
   them. Releases also cover what the block still renders, and `is_last_client_for_channels` still guards shared
   line ports, so terminating an unrecorded service behaves as before.

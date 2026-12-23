@@ -299,7 +299,8 @@ def test_apply_sends_only_the_difference_and_records_what_it_applied(
     assert "<admin-status>down</admin-status>" in edit
     assert edit.count("<port-id>") == 1
     assert "service-label" not in edit
-    assert "commit" not in device.names()
+    writes = [call[0] if call[0] == "edit-config" else call for call in device.calls if call[0] != "get-config"]
+    assert writes == [("lock", "running"), "edit-config", ("unlock", "running")]
     assert result["changed"] == {f"{G30_PORT}/admin-status": {"running": "up", "desired": "down"}}
     assert applied_config_store.locked == [node.subscription_instance_id]
     assert applied_config_store.rows == {

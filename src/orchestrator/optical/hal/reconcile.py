@@ -15,7 +15,7 @@ module, which is the single place where a device is compared and changed:
 The comparison is done with the SDK primitives: every fragment is a partial SDK model
 flattened with ``model_dump_instances()``, the running configuration is the model read
 from the device flattened the same way, and the two maps are classified by the client's
-``diff_instances()``; the resulting diff is sent with the client's ``reconcile()``.
+``diff_instances()``; the resulting diff is sent with the client's ``apply()``.
 
 Scope of a change. A call acts on one *scope* (rendering unit, e.g. ``line`` or
 ``client:<port>``) of one *owner* product block on one Optical Node, and never on more
@@ -263,8 +263,7 @@ def fragment(node: Any, *, stage: int = 0, **leaves: Any) -> Fragment:
     for name, value in leaves.items():
         setattr(model, name, value)  # validated by the model (validate_assignment)
     instance_path = node.instance_identifier()
-    # The key leaves are part of the entry address: sent again as leaves, the SDK edit
-    # would carry them twice.
+    # The key leaves are part of the entry address, not configuration to compare or record.
     keys = {f"{instance_path}/{key}" for key in _segment_keys(split_instance_path(instance_path)[-1])}
     dumped = model.model_dump_instances(instance_path, content="config")
     return Fragment(node, {path: value for path, value in dumped.items() if path not in keys}, stage)
@@ -562,8 +561,8 @@ def apply_config(
 
 
 def _send(client: Any, instance_diff: Any, node: str) -> None:
-    """Send a diff to the device with the SDK ``reconcile`` (validated and committed by the device)."""
-    if not client.reconcile(instance_diff):
+    """Send a diff to the device with the SDK ``apply`` (validated and committed by the device)."""
+    if not client.apply(instance_diff):
         msg = f"{node} did not accept the configuration change: {dict(instance_diff)}"
         raise ConfigApplyError(msg)
 
@@ -744,7 +743,7 @@ def _override_change(
     The edited configuration is the whole running one without the removed leaves, with the
     overrides written over it and the golden value written back where an override stops;
     the SDK ``diff_instances`` of the two collapses the removed leaves into the leaf, list
-    entry or container removals. The golden and overridden leaves stay in it, so no
+    entry or presence container removals. The golden and overridden leaves stay in it, so no
     removal ever reaches them.
     """
     node = _node_id(optical_node_block)
